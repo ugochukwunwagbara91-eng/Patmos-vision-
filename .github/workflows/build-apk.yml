@@ -1,0 +1,74 @@
+name: Build and Publish Debug APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Prepare debug keystore
+        run: |
+          set -euo pipefail
+          if [ -f debug.keystore.base64 ]; then
+            tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+          elif [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Build debug APK from source
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Locate and verify APK
+        run: |
+          set -euo pipefail
+          APK=$(find . -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+          test -n "$APK"
+          test -s "$APK"
+          cp "$APK" app-debug.apk
+          unzip -t app-debug.apk > /dev/null
+          sha256sum app-debug.apk > app-debug.apk.sha256
+          ls -lh app-debug.apk
+          cat app-debug.apk.sha256
+
+      - name: Publish GitHub Release with direct download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="debug-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" app-debug.apk app-debug.apk.sha256 --title "Debug APK $TAG" --notes "Built automatically by GitHub Actions from source. Build ${{ github.run_number }}.${{ github.run_attempt }}" --latest
+          echo "Direct download: https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk" >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Patmos Vision</string>
+    <string name="app_tagline">Walk through Revelation. Enter the visions of the prophets. Journey toward the New Jerusalem.</string>
+    <string name="nav_journey">Journey</string>
+    <string name="nav_map">Map</string>
+    <string name="nav_bible">Bible</string>
+    <string name="nav_journal">Notes</string>
+    <string name="nav_creator">Creator</string>
+    <string name="nav_settings">Settings</string>
+    <string name="action_walk_forward">Walk Forward</string>
+    <string name="action_previous">Previous</string>
+    <string name="action_return_patmos">RETURN TO PATMOS VISION</string>
+    <string name="action_continue_journey">Continue Journey</string>
+    <string name="action_begin_journey">Begin Pilgrimage</string>
+    <string name="label_scripture">Scripture</string>
+    <string name="label_creator_narration">Creator Narration</string>
+    <string name="label_commentary">Commentary</string>
+    <string name="label_interpretation">Interpretation</string>
+    <string name="label_user_notes">User Notes</string>
+    <string name="label_auto_suggestion">Auto Suggestion</string>
+    <string name="label_procedural_visual">Procedural Visual</string>
+    <string name="loading_bible_title">Preparing the Scriptures</string>
+    <string name="loading_bible_subtitle">Loading the complete public-domain King James Version (66 books) into offline storage…</string>
+    <string name="settings_ambient_honest_note">Visual ambience only — no bundled audio loops are included in this build. TTS Narration uses your device\'s offline speech engine.</string>
+</resources>

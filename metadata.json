@@ -1,0 +1,6 @@
+{
+  "name": "Patmos Vision",
+  "description": "Walk through Revelation in an immersive offline visual pilgrimage with the complete KJV Bible, prophetic detours, narration, map, and creator tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
