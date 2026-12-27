@@ -1,4 +1,4 @@
-name: Build and Publish Debug APK
+name: Build and Publish APKs
 
 on:
   push:
@@ -26,19 +26,62 @@ jobs:
           java-version: '17'
           cache: gradle
 
-      - name: Accept Android SDK licenses
+      - name: Accept Android SDK licenses and ensure API 34 platform
         run: |
+          set -euo pipefail
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
           yes | sdkmanager --licenses > /dev/null || true
+          if [ ! -d "$ANDROID_HOME/platforms/android-34" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34"
+          fi
           echo "ANDROID_HOME=$ANDROID_HOME"
           ls "$ANDROID_HOME/platforms" || true
 
-      - name: Prepare debug keystore
+      - name: Prepare valid debug keystore and temporary release keystore
         run: |
           set -euo pipefail
+          REGEN_DEBUG=0
           if [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            # Ensure the decoded certificate is already valid at the runner's real UTC date.
+            # A future-dated certificate causes "App not installed as package appears to be invalid".
+            VALID_CHECK=$(python3 - <<'PY'
+          import re, subprocess, sys
+          from datetime import datetime, timezone
+          out = subprocess.check_output(
+              ["keytool", "-list", "-v", "-keystore", "debug.keystore", "-storepass", "android"],
+              stderr=subprocess.STDOUT, text=True
+          )
+          m = re.search(r"Valid from:\s*(.+?)\s*until:\s*(.+)", out)
+          if not m:
+              print("REGEN:no-validity-line")
+              sys.exit(0)
+          raw_from = m.group(1).strip()
+          # Strip timezone abbreviation safely (e.g. UTC, GMT) and parse
+          norm = re.sub(r"\s+[A-Z]{2,5}\s+", " ", raw_from)
+          try:
+              dt_from = datetime.strptime(norm, "%a %b %d %H:%M:%S %Y").replace(tzinfo=timezone.utc)
+          except Exception:
+              print(f"REGEN:unparsed:{raw_from}")
+              sys.exit(0)
+          now = datetime.now(timezone.utc)
+          if dt_from > now:
+              print(f"REGEN:future-cert:{dt_from.isoformat()}>{now.isoformat()}")
+          else:
+              print(f"OK:{dt_from.isoformat()}<={now.isoformat()}")
+          PY
+            )
+            echo "Debug keystore validity check: $VALID_CHECK"
+            if [[ "$VALID_CHECK" == REGEN:* ]]; then
+              REGEN_DEBUG=1
+              rm -f debug.keystore
+            fi
           elif [ ! -f debug.keystore ]; then
+            REGEN_DEBUG=1
+          fi
+
+          if [ "$REGEN_DEBUG" -eq 1 ]; then
+            echo "Generating fresh real-date debug.keystore..."
             keytool -genkeypair -v \
               -keystore debug.keystore \
               -storepass android \
@@ -50,60 +93,163 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+          echo "=== Active debug.keystore info ==="
+          keytool -list -v -keystore debug.keystore -storepass android | grep -E "Alias name:|Valid from:|SHA1:|SHA256:"
+
+          # Temporary keystore solely so Gradle's release signingConfig runs without editing build.gradle.kts.
+          # Final patmos-vision-release.apk is zipaligned and re-signed with debug.keystore (V1+V2+V3).
+          TEMP_KS="$RUNNER_TEMP/temp-upload.jks"
+          rm -f "$TEMP_KS"
+          keytool -genkeypair \
+            -keystore "$TEMP_KS" \
+            -storepass android \
+            -alias upload \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Patmos Vision Build,O=Patmos,C=US"
+
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
       - name: Build debug APK from source
         run: ./gradlew :app:assembleDebug --stacktrace
 
-      - name: Locate and verify APK
+      - name: Build release APK from source
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/temp-upload.jks
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+        run: ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Zipalign, sign (V1+V2+V3), and strictly verify both APKs
         run: |
           set -euo pipefail
-          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n 1)
-          test -n "$APK"
-          test -s "$APK"
-          cp "$APK" app-debug.apk
-
-          echo "=== ZIP Integrity ==="
-          unzip -t app-debug.apk > /dev/null
-
           BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
           test -n "$BUILD_TOOLS"
           echo "Using build-tools: $BUILD_TOOLS"
 
-          echo "=== aapt dump badging ==="
-          "$BUILD_TOOLS/aapt" dump badging app-debug.apk > badging.txt
-          grep -E '^(package:|sdkVersion:|targetSdkVersion:|application:|application-icon-|launchable-activity:|native-code:)' badging.txt
-          grep -q "^package: name=" badging.txt
-          grep -q "^sdkVersion:'24'" badging.txt
-          grep -q "^targetSdkVersion:'35'" badging.txt
-          grep -q "^launchable-activity:" badging.txt
-          grep -q "^application-icon-" badging.txt
+          RAW_DEBUG=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n 1)
+          RAW_RELEASE=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" | head -n 1)
+          test -n "$RAW_DEBUG" && test -s "$RAW_DEBUG"
+          test -n "$RAW_RELEASE" && test -s "$RAW_RELEASE"
 
-          echo "=== Adaptive icon background drawable validation ==="
-          "$BUILD_TOOLS/aapt" dump xmltree app-debug.apk res/drawable/ic_launcher_background.xml > bg_tree.txt
-          cat bg_tree.txt
-          if grep -q "E: resources" bg_tree.txt; then
-            echo "ERROR: ic_launcher_background.xml is <resources> instead of a valid drawable!" >&2
-            exit 1
-          fi
-          grep -qE "E: (vector|shape)" bg_tree.txt
+          sign_and_verify() {
+            local RAW_APK="$1"
+            local OUT_APK="$2"
+            local ALIGNED_APK="$RUNNER_TEMP/aligned-$(basename "$OUT_APK")"
 
-          echo "=== zipalign check ==="
-          "$BUILD_TOOLS/zipalign" -c 4 app-debug.apk
+            echo ""
+            echo "================================================================"
+            echo "Processing $OUT_APK (source: $RAW_APK)"
+            echo "================================================================"
 
-          echo "=== apksigner verify ==="
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs app-debug.apk
+            # Strip any prior signature entries before zipalign + fresh V1+V2+V3 sign
+            rm -f "$ALIGNED_APK" "$OUT_APK" "$OUT_APK.idsig"
+            cp "$RAW_APK" "$RUNNER_TEMP/unsigned-$(basename "$OUT_APK")"
+            zip -d "$RUNNER_TEMP/unsigned-$(basename "$OUT_APK")" 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' 'META-INF/MANIFEST.MF' > /dev/null 2>&1 || true
 
-          sha256sum app-debug.apk > app-debug.apk.sha256
-          ls -lh app-debug.apk
-          cat app-debug.apk.sha256
+            # Zipalign with 16KB page alignment BEFORE signing (required by apksigner and Android 15+)
+            "$BUILD_TOOLS/zipalign" -P 16 -f 4 "$RUNNER_TEMP/unsigned-$(basename "$OUT_APK")" "$ALIGNED_APK"
 
-      - name: Publish GitHub Release with direct download
+            # Sign with V1 + V2 + V3 enabled using real-date debug.keystore
+            "$BUILD_TOOLS/apksigner" sign \
+              --ks debug.keystore \
+              --ks-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$OUT_APK" \
+              "$ALIGNED_APK"
+
+            test -s "$OUT_APK"
+
+            echo "=== ZIP Integrity ==="
+            unzip -t "$OUT_APK" > /dev/null
+            python3 - "$OUT_APK" <<'PY'
+          import collections, sys, zipfile
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk) as z:
+              infos = z.infolist()
+              names = [i.filename for i in infos]
+              dupes = [k for k, v in collections.Counter(names).items() if v > 1]
+              zero = [i.filename for i in infos if i.file_size == 0 and not i.is_dir()]
+              bad = z.testzip()
+              required = ["AndroidManifest.xml", "classes.dex", "resources.arsc"]
+              missing = [r for r in required if r not in names]
+              arsc = next((i for i in infos if i.filename == "resources.arsc"), None)
+              print(f"entries={len(infos)} dupes={dupes} zero_byte={zero} corrupt={bad} missing={missing} arsc_compress_type={arsc.compress_type if arsc else None}")
+              if dupes or zero or bad is not None or missing or (arsc and arsc.compress_type != 0):
+                  sys.exit(1)
+          PY
+
+            echo "=== aapt2 dump badging ($OUT_APK) ==="
+            "$BUILD_TOOLS/aapt2" dump badging "$OUT_APK" > "${OUT_APK}.badging.txt"
+            grep -v "^application-label-" "${OUT_APK}.badging.txt"
+            grep -q "^package: name='com.aistudio.patmosvision.rkpwzm'" "${OUT_APK}.badging.txt"
+            grep -q "compileSdkVersion='34'" "${OUT_APK}.badging.txt"
+            grep -q "^minSdkVersion:'24'" "${OUT_APK}.badging.txt"
+            grep -q "^targetSdkVersion:'34'" "${OUT_APK}.badging.txt"
+            grep -q "^launchable-activity:" "${OUT_APK}.badging.txt"
+            grep -q "^application-icon-" "${OUT_APK}.badging.txt"
+            grep -q "arm64-v8a" "${OUT_APK}.badging.txt"
+            grep -q "armeabi-v7a" "${OUT_APK}.badging.txt"
+
+            echo "=== Adaptive icon background drawable validation ($OUT_APK) ==="
+            ICON_PATH=$(sed -n "s/^application:.*icon='\([^']*\)'.*/\1/p" "${OUT_APK}.badging.txt")
+            test -n "$ICON_PATH"
+            BG_RES_ID=$("$BUILD_TOOLS/aapt2" dump xmltree "$OUT_APK" --file "$ICON_PATH" | awk '/E: background/{f=1} f && /drawable\(/{sub(/.*=@/, ""); print; exit}')
+            test -n "$BG_RES_ID"
+            BG_PATH=$("$BUILD_TOOLS/aapt2" dump resources "$OUT_APK" | grep -A 2 "resource $BG_RES_ID " | sed -n 's/.*(file) \([^ ]*\).*/\1/p' | head -n 1)
+            test -n "$BG_PATH"
+            echo "Resolved adaptive icon: $ICON_PATH -> background $BG_RES_ID -> $BG_PATH"
+            "$BUILD_TOOLS/aapt2" dump xmltree "$OUT_APK" --file "$BG_PATH" > "${OUT_APK}.bg.txt"
+            cat "${OUT_APK}.bg.txt"
+            if grep -q "E: resources" "${OUT_APK}.bg.txt"; then
+              echo "ERROR: ic_launcher_background.xml is <resources> instead of a valid drawable!" >&2
+              exit 1
+            fi
+            grep -qE "E: (vector|shape)" "${OUT_APK}.bg.txt"
+
+            echo "=== zipalign -c -v 4 ($OUT_APK) ==="
+            "$BUILD_TOOLS/zipalign" -c -v 4 "$OUT_APK" | tail -n 10
+            echo "=== zipalign -c -P 16 -v 4 ($OUT_APK) ==="
+            "$BUILD_TOOLS/zipalign" -c -P 16 -v 4 "$OUT_APK" | tail -n 10
+
+            echo "=== apksigner verify --min-sdk-version 21 --verbose --print-certs ($OUT_APK) ==="
+            "$BUILD_TOOLS/apksigner" verify --min-sdk-version 21 --verbose --print-certs "$OUT_APK" 2>&1 | grep -v "^WARNING:" | tee "${OUT_APK}.sig.txt"
+            grep -q "Verifies" "${OUT_APK}.sig.txt"
+            grep -q "Verified using v1 scheme (JAR signing): true" "${OUT_APK}.sig.txt"
+            grep -q "Verified using v2 scheme (APK Signature Scheme v2): true" "${OUT_APK}.sig.txt"
+            grep -q "Verified using v3 scheme (APK Signature Scheme v3): true" "${OUT_APK}.sig.txt"
+
+            sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+            ls -lh "$OUT_APK"
+            cat "${OUT_APK}.sha256"
+            rm -f "${OUT_APK}.badging.txt" "${OUT_APK}.bg.txt" "${OUT_APK}.sig.txt" "$ALIGNED_APK" "$RUNNER_TEMP/unsigned-$(basename "$OUT_APK")"
+          }
+
+          sign_and_verify "$RAW_DEBUG" "app-debug.apk"
+          sign_and_verify "$RAW_RELEASE" "patmos-vision-release.apk"
+
+          rm -f "$RUNNER_TEMP/temp-upload.jks"
+
+      - name: Publish GitHub Release with both APKs
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          TAG="debug-apk-build-${{ github.run_number }}-${{ github.run_attempt }}"
-          gh release create "$TAG" app-debug.apk app-debug.apk.sha256 --title "Debug APK $TAG" --notes "Built automatically by GitHub Actions from source. Build ${{ github.run_number }}.${{ github.run_attempt }}" --latest
-          echo "Direct download: https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk" >> "$GITHUB_STEP_SUMMARY"
+          TAG="patmos-vision-build-${{ github.run_number }}-${{ github.run_attempt }}"
+          gh release create "$TAG" \
+            app-debug.apk app-debug.apk.sha256 \
+            patmos-vision-release.apk patmos-vision-release.apk.sha256 \
+            --title "Patmos Vision APKs $TAG" \
+            --notes "Built automatically by GitHub Actions (compileSdk=34, targetSdk=34, minSdk=24, Java 17, V1+V2+V3 signed, zipaligned). Build ${{ github.run_number }}.${{ github.run_attempt }}" \
+            --latest
+          {
+            echo "Direct download (Debug): https://github.com/${{ github.repository }}/releases/latest/download/app-debug.apk"
+            echo "Direct download (Release, debug-signed for testing): https://github.com/${{ github.repository }}/releases/latest/download/patmos-vision-release.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
