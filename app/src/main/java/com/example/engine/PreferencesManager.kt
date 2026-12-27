@@ -22,6 +22,7 @@ data class UserPreferences(
     val fontScale: Float = 1f,
     val highContrast: Boolean = false,
     val reduceMotion: Boolean = false,
+    val animationsEnabled: Boolean = true,
     val ambientVisualsEnabled: Boolean = true,
     val ttsSpeed: Float = 0.92f,
     val narrationVolume: Float = 0.9f,
@@ -40,6 +41,7 @@ class PreferencesManager(private val context: Context) {
         val FONT_SCALE = floatPreferencesKey("font_scale")
         val HIGH_CONTRAST = booleanPreferencesKey("high_contrast")
         val REDUCE_MOTION = booleanPreferencesKey("reduce_motion")
+        val ANIMATIONS_ENABLED = booleanPreferencesKey("animations_enabled")
         val AMBIENT_VISUALS = booleanPreferencesKey("ambient_visuals")
         val TTS_SPEED = floatPreferencesKey("tts_speed")
         val NARRATION_VOL = floatPreferencesKey("narration_vol")
@@ -57,6 +59,7 @@ class PreferencesManager(private val context: Context) {
             fontScale = p[Keys.FONT_SCALE] ?: 1f,
             highContrast = p[Keys.HIGH_CONTRAST] ?: false,
             reduceMotion = p[Keys.REDUCE_MOTION] ?: false,
+            animationsEnabled = p[Keys.ANIMATIONS_ENABLED] ?: true,
             ambientVisualsEnabled = p[Keys.AMBIENT_VISUALS] ?: true,
             ttsSpeed = p[Keys.TTS_SPEED] ?: 0.92f,
             narrationVolume = p[Keys.NARRATION_VOL] ?: 0.9f,
@@ -73,6 +76,7 @@ class PreferencesManager(private val context: Context) {
     suspend fun setFontScale(scale: Float) { context.patmosDataStore.edit { it[Keys.FONT_SCALE] = scale.coerceIn(0.85f, 1.45f) } }
     suspend fun setHighContrast(enabled: Boolean) { context.patmosDataStore.edit { it[Keys.HIGH_CONTRAST] = enabled } }
     suspend fun setReduceMotion(enabled: Boolean) { context.patmosDataStore.edit { it[Keys.REDUCE_MOTION] = enabled } }
+    suspend fun setAnimationsEnabled(enabled: Boolean) { context.patmosDataStore.edit { it[Keys.ANIMATIONS_ENABLED] = enabled } }
     suspend fun setAmbientVisuals(enabled: Boolean) { context.patmosDataStore.edit { it[Keys.AMBIENT_VISUALS] = enabled } }
     suspend fun setTtsSpeed(speed: Float) { context.patmosDataStore.edit { it[Keys.TTS_SPEED] = speed.coerceIn(0.5f, 2.0f) } }
     suspend fun setNarrationVolume(v: Float) { context.patmosDataStore.edit { it[Keys.NARRATION_VOL] = v.coerceIn(0f, 1f) } }

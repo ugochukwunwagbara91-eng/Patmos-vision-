@@ -99,6 +99,7 @@ fun PatmosApp(viewModel: PatmosViewModel) {
         style = prefs.globalVisualStyle,
         highContrast = prefs.highContrast,
         reduceMotion = prefs.reduceMotion,
+        animationsEnabled = prefs.animationsEnabled,
         fontScale = prefs.fontScale,
         ambientVisualsEnabled = prefs.ambientVisualsEnabled
     )

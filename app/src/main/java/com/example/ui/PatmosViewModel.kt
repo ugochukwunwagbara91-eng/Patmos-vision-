@@ -439,6 +439,7 @@ class PatmosViewModel(
     fun setFontScale(scale: Float) { viewModelScope.launch { preferencesManager.setFontScale(scale) } }
     fun setHighContrast(enabled: Boolean) { viewModelScope.launch { preferencesManager.setHighContrast(enabled) } }
     fun setReduceMotion(enabled: Boolean) { viewModelScope.launch { preferencesManager.setReduceMotion(enabled) } }
+    fun setAnimationsEnabled(enabled: Boolean) { viewModelScope.launch { preferencesManager.setAnimationsEnabled(enabled) } }
     fun setAmbientVisuals(enabled: Boolean) { viewModelScope.launch { preferencesManager.setAmbientVisuals(enabled) } }
     fun setShowCaptions(show: Boolean) { viewModelScope.launch { preferencesManager.setShowCaptions(show) } }
     fun setTtsSpeed(speed: Float) {

@@ -16,6 +16,7 @@ data class PatmosVisualConfig(
     val style: VisualStyle = VisualStyle.CLASSICAL_SACRED,
     val highContrast: Boolean = false,
     val reduceMotion: Boolean = false,
+    val animationsEnabled: Boolean = true,
     val fontScale: Float = 1f,
     val ambientVisualsEnabled: Boolean = true
 )

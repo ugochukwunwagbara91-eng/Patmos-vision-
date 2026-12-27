@@ -211,7 +211,7 @@ fun SceneScreen(
     val journeyProgress = if (scenes.isNotEmpty()) (sceneIndex + 1).toFloat() / scenes.size.toFloat() else 0f
 
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-        // 1. Full-screen living visual backdrop
+        // 1. Full-screen living visual backdrop (Ken Burns + effect-specific ambient layer)
         ProceduralSceneVisual(
             paletteKey = scene.paletteKey,
             artworkKey = scene.artworkKey,
@@ -219,6 +219,7 @@ fun SceneScreen(
             contentDescription = scene.altText.ifBlank { scene.accessibilityDescription },
             mode = prefs.activeMode,
             styleOverride = scene.visualStyleOverride,
+            movementStyle = scene.movementStyle,
             modifier = Modifier.fillMaxSize()
         )
 
@@ -273,7 +274,20 @@ fun SceneScreen(
                     modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    BreadcrumbBar(listOf("PATMOS VISION", "Stage ${scene.stageNumber}", scene.referenceLabel()))
+                    Text(
+                        text = "SCENE ${sceneIndex + 1} OF ${scenes.size}  •  ${scene.referenceLabel().uppercase()}",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = scene.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     if (prefs.creatorModeEnabled && scene.isProceduralVisual) {
                         Spacer(Modifier.height(2.dp))
                         ContentTypeBadge(ContentLabel.PROCEDURAL_VISUAL)
@@ -608,8 +622,32 @@ fun SceneScreen(
                                 }
                             }
 
-                            // Symbols pills
-                            if (scene.symbolList().isNotEmpty()) {
+                            // Interactive symbol hotspots reachable even while Scripture is expanded
+                            if (sceneHotspots.isNotEmpty()) {
+                                item {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("TAP SYMBOLS IN THIS VISION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(sceneHotspots, key = { it.id }) { hsItem ->
+                                            Surface(
+                                                onClick = { selectedHotspot = hsItem },
+                                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
+                                                modifier = Modifier.testTag("hotspot_chip_${hsItem.id}")
+                                            ) {
+                                                Text(
+                                                    hsItem.label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if (scene.symbolList().isNotEmpty()) {
                                 item {
                                     Spacer(Modifier.height(4.dp))
                                     Text("SYMBOLS IN THIS VISION", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -824,6 +862,10 @@ fun SceneScreen(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("High Contrast", modifier = Modifier.weight(1f))
                     Switch(checked = prefs.highContrast, onCheckedChange = { viewModel.setHighContrast(it) })
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Animations", modifier = Modifier.weight(1f))
+                    Switch(checked = prefs.animationsEnabled, onCheckedChange = { viewModel.setAnimationsEnabled(it) })
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Reduce Motion", modifier = Modifier.weight(1f))

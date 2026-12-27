@@ -162,6 +162,13 @@ fun SettingsScreen(viewModel: PatmosViewModel) {
                         testTag = "settings_high_contrast_switch"
                     )
                     ToggleRow(
+                        title = "Animations",
+                        subtitle = "ON by default. Enables slow Ken Burns zoom/pan and scene effects (stars, water, rays, smoke, incense, lamp flicker).",
+                        checked = prefs.animationsEnabled,
+                        onCheckedChange = { viewModel.setAnimationsEnabled(it) },
+                        testTag = "settings_animations_switch"
+                    )
+                    ToggleRow(
                         title = "Reduce Motion",
                         subtitle = "Stops drifting clouds, light rays, and particle motion.",
                         checked = prefs.reduceMotion,

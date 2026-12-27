@@ -60,6 +60,7 @@ import com.example.data.model.ContentLabel
 import com.example.ui.PatmosViewModel
 import com.example.ui.components.ContentTypeBadge
 import com.example.ui.components.StatusPill
+import com.example.ui.components.artworkModelForKey
 import com.example.ui.components.drawableResForArtworkKey
 import com.example.ui.theme.ScenePalettes
 
@@ -94,15 +95,16 @@ fun JourneyScreen(
         ) {
             // Cinematic Hero Banner
             item {
-                val heroArtRes = resumeScene?.let { drawableResForArtworkKey(it.artworkKey) } ?: R.drawable.img_scene_patmos
-                val previewPainter = if (LocalInspectionMode.current) painterResource(heroArtRes) else null
+                val heroModel = resumeScene?.let { artworkModelForKey(it.artworkKey) } ?: R.drawable.img_scene_patmos
+                val heroFallbackRes = resumeScene?.let { drawableResForArtworkKey(it.artworkKey) } ?: R.drawable.img_scene_patmos
+                val previewPainter = if (LocalInspectionMode.current) painterResource(heroFallbackRes) else null
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 14f)
                 ) {
                     AsyncImage(
-                        model = heroArtRes,
+                        model = heroModel,
                         contentDescription = "Patmos Vision pilgrimage hero painting",
                         placeholder = previewPainter,
                         error = previewPainter,
@@ -308,7 +310,8 @@ private fun JourneySceneCard(
     modifier: Modifier = Modifier
 ) {
     val palette = ScenePalettes.byKey(scene.paletteKey)
-    val artRes = drawableResForArtworkKey(scene.artworkKey)
+    val artModel = remember(scene.artworkKey) { artworkModelForKey(scene.artworkKey) }
+    val artRes = remember(scene.artworkKey) { drawableResForArtworkKey(scene.artworkKey) }
     val borderColor = when {
         isCurrent -> MaterialTheme.colorScheme.primary
         isCompleted -> Color(0xFF5FC7A6).copy(alpha = 0.55f)
@@ -339,10 +342,10 @@ private fun JourneySceneCard(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                if (artRes != null) {
-                    val previewPainter = if (LocalInspectionMode.current) painterResource(artRes) else null
+                if (artModel != null) {
+                    val previewPainter = if (LocalInspectionMode.current && artRes != null) painterResource(artRes) else null
                     AsyncImage(
-                        model = artRes,
+                        model = artModel,
                         contentDescription = scene.title,
                         placeholder = previewPainter,
                         error = previewPainter,
