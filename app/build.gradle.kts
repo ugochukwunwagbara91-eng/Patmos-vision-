@@ -10,14 +10,14 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(37) { minorApiLevel = 0 } }
+  compileSdk { version = release(36) { minorApiLevel = 0 } }
 
   defaultConfig {
     applicationId = "com.aistudio.patmosvision.rkpwzm"
     minSdk = 24
-    targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    targetSdk = 35
+    versionCode = 3
+    versionName = "1.2"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

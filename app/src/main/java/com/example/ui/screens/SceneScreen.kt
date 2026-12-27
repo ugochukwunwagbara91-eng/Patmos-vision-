@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -39,22 +40,34 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.AccessibilityNew
+import androidx.compose.material.icons.filled.AccountBalance
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Balance
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.DoorFront
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Map
+import androidx.compose.material.icons.filled.NightlightRound
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material.icons.filled.WaterDrop
-import androidx.compose.material.icons.filled.WbTwilight
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,13 +100,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -104,12 +120,17 @@ import com.example.data.db.HotspotEntity
 import com.example.data.db.SceneEntity
 import com.example.data.model.AppMode
 import com.example.data.model.ContentLabel
+import com.example.data.seed.ProphetPortal
+import com.example.data.seed.ProphetPortalsData
 import com.example.ui.PatmosViewModel
 import com.example.ui.components.BreadcrumbBar
 import com.example.ui.components.CompactTtsBar
 import com.example.ui.components.ContentTypeBadge
 import com.example.ui.components.ProceduralSceneVisual
+import com.example.ui.components.ProphecyPanelSheet
+import com.example.ui.components.ProphetPortalCornerRow
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -141,6 +162,7 @@ fun SceneScreen(
 
     val sceneHotspots = remember(allHotspots, scene.id) { allHotspots.filter { it.sceneId == scene.id } }
     val sceneDetours = remember(allDetours, scene.id) { allDetours.filter { it.returnSceneId == scene.id } }
+    val scenePortals = remember(scene.orderIndex) { ProphetPortalsData.portalsForSceneNumber(scene.orderIndex + 1) }
     val sceneProgress = remember(progressList, scene.id) { progressList.firstOrNull { it.sceneId == scene.id } }
     val isBookmarked = remember(bookmarks, scene.id) {
         bookmarks.any { it.sceneId == scene.id && it.detourId == null }
@@ -151,6 +173,7 @@ fun SceneScreen(
     var panelExpanded by rememberSaveable(scene.id) { mutableStateOf(prefs.activeMode == AppMode.READ) }
     var showTtsControls by remember { mutableStateOf(false) }
     var selectedHotspot by remember { mutableStateOf<HotspotEntity?>(null) }
+    var selectedPortal by remember { mutableStateOf<ProphetPortal?>(null) }
     var showNotesSheet by remember { mutableStateOf(false) }
     var showAccessSheet by remember { mutableStateOf(false) }
     var noteDraft by remember { mutableStateOf("") }
@@ -223,36 +246,151 @@ fun SceneScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // 2. Interactive Hotspots positioned across the visual canvas (WALK & WATCH modes)
+        // 2. Interactive Hotspots positioned across the visual canvas with safe-margin label flipping
         if (prefs.activeMode != AppMode.READ && !panelExpanded) {
             BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
                     .statusBarsPadding()
-                    .padding(top = 112.dp, bottom = 180.dp)
+                    .padding(
+                        top = if (scenePortals.isNotEmpty()) 164.dp else 128.dp,
+                        bottom = 196.dp
+                    )
             ) {
+                val density = LocalDensity.current
                 val maxW = constraints.maxWidth
                 val maxH = constraints.maxHeight
-                sceneHotspots.forEach { hs ->
-                    val px = (hs.xFraction.coerceIn(0.12f, 0.88f) * maxW).roundToInt()
-                    val py = (hs.yFraction.coerceIn(0.1f, 0.86f) * maxH).roundToInt()
-                    HotspotBeacon(
+                val marginPx = with(density) { 12.dp.roundToPx() }
+                val beaconPx = with(density) { 44.dp.roundToPx() }
+                val halfBeaconPx = beaconPx / 2
+                val gapPx = with(density) { 6.dp.roundToPx() }
+                val maxChipDp = 176.dp
+
+                val placedPoints = remember(sceneHotspots, maxW, maxH) {
+                    sceneHotspots.mapIndexed { idx, hs ->
+                        val baseX = (hs.xFraction.coerceIn(0.14f, 0.86f) * maxW).roundToInt()
+                            .coerceIn(marginPx + halfBeaconPx, (maxW - marginPx - halfBeaconPx).coerceAtLeast(marginPx + halfBeaconPx))
+                        var baseY = (hs.yFraction.coerceIn(0.10f, 0.86f) * maxH).roundToInt()
+                            .coerceIn(marginPx + halfBeaconPx, (maxH - marginPx - halfBeaconPx).coerceAtLeast(marginPx + halfBeaconPx))
+                        // Subtle vertical stagger if two beacons sit nearly on top of each other
+                        if (idx > 0) {
+                            val prev = sceneHotspots[idx - 1]
+                            if (abs(prev.xFraction - hs.xFraction) < 0.16f && abs(prev.yFraction - hs.yFraction) < 0.14f) {
+                                baseY = (baseY + with(density) { 52.dp.roundToPx() })
+                                    .coerceAtMost((maxH - marginPx - halfBeaconPx).coerceAtLeast(marginPx + halfBeaconPx))
+                            }
+                        }
+                        Triple(hs, baseX, baseY)
+                    }
+                }
+
+                placedPoints.forEach { (hs, cx, cy) ->
+                    val labelOnLeft = hs.xFraction > 0.54f
+                    val labelOnRight = hs.xFraction < 0.46f
+
+                    // Beacon button centered strictly at (cx, cy)
+                    HotspotBeaconCircle(
                         hotspot = hs,
                         onClick = { selectedHotspot = hs },
                         modifier = Modifier
-                            .offset { IntOffset(px - 24, py - 24) }
+                            .offset { IntOffset(cx - halfBeaconPx, cy - halfBeaconPx) }
                             .testTag("hotspot_${hs.id}")
                     )
+
+                    // Label pill positioned strictly inside screen safe margins, flipped away from edge
+                    when {
+                        labelOnLeft -> {
+                            val availPx = (cx - halfBeaconPx - gapPx - marginPx).coerceAtLeast(with(density) { 84.dp.roundToPx() })
+                            val availDp: Dp = with(density) { availPx.toDp() }.coerceAtMost(maxChipDp)
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(marginPx, cy - halfBeaconPx) }
+                                    .width(with(density) { (cx - halfBeaconPx - gapPx - marginPx).coerceAtLeast(1).toDp() })
+                                    .height(44.dp),
+                                contentAlignment = Alignment.CenterEnd
+                            ) {
+                                HotspotLabelPill(
+                                    label = hs.label,
+                                    textAlign = TextAlign.End,
+                                    onClick = { selectedHotspot = hs },
+                                    modifier = Modifier.widthIn(max = availDp)
+                                )
+                            }
+                        }
+                        labelOnRight -> {
+                            val startX = cx + halfBeaconPx + gapPx
+                            val availPx = (maxW - marginPx - startX).coerceAtLeast(with(density) { 84.dp.roundToPx() })
+                            val availDp: Dp = with(density) { availPx.toDp() }.coerceAtMost(maxChipDp)
+                            Box(
+                                modifier = Modifier
+                                    .offset { IntOffset(startX, cy - halfBeaconPx) }
+                                    .width(with(density) { (maxW - marginPx - startX).coerceAtLeast(1).toDp() })
+                                    .height(44.dp),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                                HotspotLabelPill(
+                                    label = hs.label,
+                                    textAlign = TextAlign.Start,
+                                    onClick = { selectedHotspot = hs },
+                                    modifier = Modifier.widthIn(max = availDp)
+                                )
+                            }
+                        }
+                        else -> {
+                            // Centered hotspot: place label directly below (or above if near bottom) clamped to safe margins
+                            val showAbove = cy > maxH - with(density) { 78.dp.roundToPx() }
+                            val labelY = if (showAbove) {
+                                (cy - halfBeaconPx - with(density) { 38.dp.roundToPx() }).coerceAtLeast(0)
+                            } else {
+                                (cy + halfBeaconPx + gapPx).coerceAtMost((maxH - with(density) { 36.dp.roundToPx() }).coerceAtLeast(0))
+                            }
+                            val maxCenteredDp: Dp = with(density) { (maxW - marginPx * 2).coerceAtLeast(120).toDp() }.coerceAtMost(210.dp)
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .offset { IntOffset(0, labelY) },
+                                contentAlignment = Alignment.TopCenter
+                            ) {
+                                HotspotLabelPill(
+                                    label = hs.label,
+                                    textAlign = TextAlign.Center,
+                                    onClick = { selectedHotspot = hs },
+                                    modifier = Modifier.widthIn(max = maxCenteredDp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
-        // 3. Top chrome: Back, Breadcrumbs, Mode Switcher, Quick Actions
+        // 2b. Faded Antique-Gold Prophet Portals in upper corners (never covers subject, title, Scripture, or buttons)
+        if (prefs.activeMode != AppMode.READ && !panelExpanded && scenePortals.isNotEmpty()) {
+            ProphetPortalCornerRow(
+                portals = scenePortals,
+                visitedIds = prefs.visitedProphetPortals,
+                onSelectPortal = { portal ->
+                    viewModel.markProphetPortalVisited(portal.id)
+                    selectedPortal = portal
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(
+                        top = if (prefs.activeMode == AppMode.WATCH) 172.dp else 118.dp,
+                        start = 10.dp,
+                        end = 10.dp
+                    )
+            )
+        }
+
+        // 3. Top chrome: Back, full readable Scene X of 64 • Reference & Title, Bookmark, Notes, Mode Switcher
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 12.dp, vertical = 6.dp)
+                .padding(horizontal = 8.dp, vertical = 4.dp)
                 .align(Alignment.TopCenter)
         ) {
             Row(
@@ -271,21 +409,30 @@ fun SceneScreen(
                 }
 
                 Column(
-                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    modifier = Modifier.weight(1f).padding(horizontal = 2.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "SCENE ${sceneIndex + 1} OF ${scenes.size}  •  ${scene.referenceLabel().uppercase()}",
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp, fontWeight = FontWeight.Bold),
+                        text = "Scene ${sceneIndex + 1} of ${scenes.size} • ${scene.referenceLabel()}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            lineHeight = 14.sp,
+                            letterSpacing = 0.25.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
                         color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
                     )
                     Text(
                         text = scene.title,
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 14.5.sp,
+                            lineHeight = 18.sp
+                        ),
                         color = Color.White,
-                        maxLines = 1,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                     if (prefs.creatorModeEnabled && scene.isProceduralVisual) {
@@ -319,19 +466,13 @@ fun SceneScreen(
                     ) {
                         Icon(Icons.Filled.EditNote, "Scene notes", tint = MaterialTheme.colorScheme.onBackground)
                     }
-                    IconButton(
-                        onClick = { showAccessSheet = true },
-                        modifier = Modifier.testTag("scene_accessibility_button")
-                    ) {
-                        Icon(Icons.Filled.AccessibilityNew, "Accessibility & text size", tint = MaterialTheme.colorScheme.onBackground)
-                    }
                 }
             }
 
-            // Mode switcher row: READ | WALK | WATCH
+            // Mode switcher row: READ | WALK | WATCH + Accessibility & Map
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AppMode.entries.forEach { m ->
@@ -365,6 +506,12 @@ fun SceneScreen(
                     )
                 }
                 Spacer(Modifier.weight(1f))
+                IconButton(
+                    onClick = { showAccessSheet = true },
+                    modifier = Modifier.testTag("scene_accessibility_button")
+                ) {
+                    Icon(Icons.Filled.AccessibilityNew, "Accessibility & text size", tint = MaterialTheme.colorScheme.onBackground)
+                }
                 IconButton(
                     onClick = onOpenMap,
                     modifier = Modifier.testTag("scene_map_button")
@@ -622,6 +769,47 @@ fun SceneScreen(
                                 }
                             }
 
+                            // Prophet Portals reachable in READ mode / expanded Scripture view too
+                            if (scenePortals.isNotEmpty()) {
+                                item {
+                                    Spacer(Modifier.height(4.dp))
+                                    Text("PROPHET PORTALS (OT CONNECTIONS)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                                    Spacer(Modifier.height(4.dp))
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items(scenePortals, key = { it.id }) { portal ->
+                                            val visited = portal.id in prefs.visitedProphetPortals
+                                            Surface(
+                                                onClick = {
+                                                    viewModel.markProphetPortalVisited(portal.id)
+                                                    selectedPortal = portal
+                                                },
+                                                color = Color(0xFF1A2233),
+                                                shape = RoundedCornerShape(12.dp),
+                                                border = BorderStroke(0.8.dp, Color(0xFFD9B66C).copy(alpha = 0.55f)),
+                                                modifier = Modifier.testTag("prophet_chip_${portal.id}")
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    if (visited) {
+                                                        Icon(Icons.Filled.CheckCircle, "Visited", tint = Color(0xFF5FC7A6), modifier = Modifier.size(14.dp))
+                                                    } else {
+                                                        Icon(Icons.Filled.AutoAwesome, null, tint = Color(0xFFD9B66C), modifier = Modifier.size(14.dp))
+                                                    }
+                                                    Text(
+                                                        "${portal.prophetName} • ${portal.connectionType.label}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFFD9B66C)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
                             // Interactive symbol hotspots reachable even while Scripture is expanded
                             if (sceneHotspots.isNotEmpty()) {
                                 item {
@@ -637,12 +825,23 @@ fun SceneScreen(
                                                 border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)),
                                                 modifier = Modifier.testTag("hotspot_chip_${hsItem.id}")
                                             ) {
-                                                Text(
-                                                    hsItem.label,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                                )
+                                                Row(
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    Icon(
+                                                        hotspotIconFor(hsItem),
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                    Text(
+                                                        hsItem.label,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -887,56 +1086,175 @@ fun SceneScreen(
             }
         }
     }
+
+    // Old Testament Prophet Portal Panel
+    selectedPortal?.let { portal ->
+        ProphecyPanelSheet(
+            portal = portal,
+            isVisited = portal.id in prefs.visitedProphetPortals,
+            loadOtVerses = { b, c1, v1, c2, v2 -> viewModel.loadVersesForRange(b, c1, v1, c2, v2) },
+            onReturnToScene = { selectedPortal = null }
+        )
+    }
+}
+
+/**
+ * Matches every hotspot across all 64 scenes to an accurate symbol icon based on both
+ * its label and symbolName (never overriding Star/Flame/Scroll with a generic Door icon).
+ */
+internal fun hotspotIconFor(hotspot: HotspotEntity): ImageVector {
+    val label = hotspot.label.lowercase()
+    val sym = hotspot.symbolName.lowercase()
+    val combined = "$label $sym"
+
+    return when {
+        // Stars / Light / Celestial
+        label.contains("star") || label.contains("morning star") || label.contains("light") || label.contains("hair white") || label.contains("spark") -> Icons.Filled.Star
+        label.contains("sun") || label.contains("dawn") -> Icons.Filled.WbSunny
+        label.contains("moon") || label.contains("eclipse") || label.contains("night") -> Icons.Filled.NightlightRound
+
+        // Lampstands / Flames / Fire / Incense / Bowls / Altar
+        label.contains("lamp") || label.contains("candlestick") || label.contains("flame") || label.contains("fire") ||
+            label.contains("smoke") || label.contains("censer") || label.contains("incense") || label.contains("altar") ||
+            label.contains("vial") || label.contains("bowl") || label.contains("cup") || label.contains("lantern") ||
+            label.contains("hail") || label.contains("gold tried") -> Icons.Filled.LocalFireDepartment
+
+        // Scrolls / Books / Gospel / Mystery / Word / Testimony
+        label.contains("scroll") || label.contains("book") || label.contains("mystery") || label.contains("gospel") ||
+            label.contains("word") || label.contains("prophecy") || label.contains("testimony") || label.contains("manna") ||
+            label.contains("repented") || label.contains("righteous art") || label.contains("third part") ||
+            label.contains("come and see") -> Icons.AutoMirrored.Filled.MenuBook
+
+        // Keys / Chains
+        label.contains("key") || label.contains("chain") -> Icons.Filled.VpnKey
+
+        // Seals / Rings / Silence
+        label.contains("seal") || label.contains("mark") || label.contains("silence") -> Icons.Filled.Verified
+
+        // Balances / Scales
+        label.contains("balance") || label.contains("scale") -> Icons.Filled.Balance
+
+        // Trumpet / Voice
+        label.contains("trumpet") || label.contains("voice") || label.contains("anthem") || label.contains("alleluia") || label.contains("hallelujah") -> Icons.Filled.Campaign
+
+        // Swords / Spiritual armor / Michael
+        label.contains("sword") || label.contains("michael") || label.contains("overcome") || label.contains("deception") -> Icons.Filled.Shield
+
+        // Doors / Gates / Archways
+        label.contains("door") || label.contains("gate") || label.contains("come out") || label.contains("stand") -> Icons.Filled.DoorFront
+
+        // Temple / Sanctuary / Pillars / Ark / City
+        label.contains("temple") || label.contains("ark") || label.contains("pillar") || label.contains("city") ||
+            label.contains("measuring") || label.contains("statue") || label.contains("image") -> Icons.Filled.AccountBalance
+
+        // Water / River / Sea / Springs / Ships / Millstone
+        label.contains("river") || label.contains("water") || label.contains("sea") || label.contains("fountain") ||
+            label.contains("spring") || label.contains("wormwood") || label.contains("euphrates") || label.contains("flood") ||
+            label.contains("ship") || label.contains("millstone") || label.contains("winds") -> Icons.Filled.WaterDrop
+
+        // Trees / Olive / Palm / Harvest / Wheat / Leaves
+        label.contains("tree") || label.contains("olive") || label.contains("palm") || label.contains("wheat") ||
+            label.contains("grain") || label.contains("harvest") || label.contains("wilderness") -> Icons.Filled.Park
+
+        // Crowns / Thrones / King / Victory
+        label.contains("crown") || label.contains("throne") || label.contains("king") || label.contains("lion") ||
+            label.contains("elder") || label.contains("gemstone") -> Icons.Filled.WorkspacePremium
+
+        // Clouds / Rainbow / Eagle / Wings
+        label.contains("cloud") || label.contains("rainbow") || label.contains("eagle") || label.contains("wing") -> Icons.Filled.Cloud
+
+        // Fallback by symbolName token
+        sym.contains("river") -> Icons.Filled.WaterDrop
+        sym.contains("lamp") -> Icons.Filled.LocalFireDepartment
+        sym.contains("scroll") -> Icons.AutoMirrored.Filled.MenuBook
+        sym.contains("tree") -> Icons.Filled.Park
+        sym.contains("scale") -> Icons.Filled.Balance
+        sym.contains("ring") -> Icons.Filled.Verified
+        sym.contains("portal") -> Icons.Filled.DoorFront
+        sym.contains("star") -> Icons.Filled.Star
+        else -> Icons.Filled.AutoAwesome
+    }
 }
 
 @Composable
-private fun HotspotBeacon(
+private fun HotspotBeaconCircle(
     hotspot: HotspotEntity,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val icon: ImageVector = when {
-        hotspot.targetType == "DETOUR" -> Icons.Filled.DoorFront
-        hotspot.symbolName.contains("river") -> Icons.Filled.WaterDrop
-        hotspot.symbolName.contains("lamp") -> Icons.Filled.WbTwilight
-        hotspot.symbolName.contains("scroll") -> Icons.AutoMirrored.Filled.MenuBook
-        else -> Icons.Filled.Star
-    }
-    Column(
+    val icon = remember(hotspot.label, hotspot.symbolName) { hotspotIconFor(hotspot) }
+    val isDetour = hotspot.targetType == "DETOUR"
+    val ringColor = if (isDetour) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+
+    Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
+            .size(44.dp)
             .clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally
+        contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .size(44.dp)
-                .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-                .border(
-                    width = 1.6.dp,
-                    color = if (hotspot.targetType == "DETOUR") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                    shape = CircleShape
-                ),
+                .size(40.dp)
+                .background(Color.Black.copy(alpha = 0.62f), CircleShape)
+                .border(width = if (isDetour) 2.dp else 1.5.dp, color = ringColor, shape = CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 icon,
                 contentDescription = "Hotspot: ${hotspot.label}",
-                tint = if (hotspot.targetType == "DETOUR") MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                tint = ringColor,
                 modifier = Modifier.size(20.dp)
             )
         }
-        Spacer(Modifier.height(2.dp))
+        if (isDetour) {
+            // Tiny portal dot indicator without replacing the symbol's real icon
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 2.dp, end = 2.dp)
+                    .size(10.dp)
+                    .background(MaterialTheme.colorScheme.secondary, CircleShape)
+                    .border(1.dp, Color.Black, CircleShape)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HotspotLabelPill(
+    label: String,
+    textAlign: TextAlign,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clickable(onClick = onClick),
+        contentAlignment = when (textAlign) {
+            TextAlign.End -> Alignment.CenterEnd
+            TextAlign.Start -> Alignment.CenterStart
+            else -> Alignment.Center
+        }
+    ) {
         Surface(
-            color = Color.Black.copy(alpha = 0.68f),
-            shape = RoundedCornerShape(6.dp)
+            color = Color.Black.copy(alpha = 0.78f),
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(0.6.dp, Color.White.copy(alpha = 0.24f))
         ) {
             Text(
-                text = hotspot.label,
-                style = MaterialTheme.typography.labelSmall,
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.Medium
+                ),
                 color = Color.White,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                textAlign = textAlign,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
             )
         }
     }

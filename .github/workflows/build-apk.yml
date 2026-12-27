@@ -59,11 +59,42 @@ jobs:
       - name: Locate and verify APK
         run: |
           set -euo pipefail
-          APK=$(find . -path "*/build/outputs/apk/debug/*.apk" | head -n 1)
+          APK=$(find app/build/outputs/apk/debug -maxdepth 1 -name "*.apk" | head -n 1)
           test -n "$APK"
           test -s "$APK"
           cp "$APK" app-debug.apk
+
+          echo "=== ZIP Integrity ==="
           unzip -t app-debug.apk > /dev/null
+
+          BUILD_TOOLS=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          test -n "$BUILD_TOOLS"
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          echo "=== aapt dump badging ==="
+          "$BUILD_TOOLS/aapt" dump badging app-debug.apk > badging.txt
+          grep -E '^(package:|sdkVersion:|targetSdkVersion:|application:|application-icon-|launchable-activity:|native-code:)' badging.txt
+          grep -q "^package: name=" badging.txt
+          grep -q "^sdkVersion:'24'" badging.txt
+          grep -q "^targetSdkVersion:'35'" badging.txt
+          grep -q "^launchable-activity:" badging.txt
+          grep -q "^application-icon-" badging.txt
+
+          echo "=== Adaptive icon background drawable validation ==="
+          "$BUILD_TOOLS/aapt" dump xmltree app-debug.apk res/drawable/ic_launcher_background.xml > bg_tree.txt
+          cat bg_tree.txt
+          if grep -q "E: resources" bg_tree.txt; then
+            echo "ERROR: ic_launcher_background.xml is <resources> instead of a valid drawable!" >&2
+            exit 1
+          fi
+          grep -qE "E: (vector|shape)" bg_tree.txt
+
+          echo "=== zipalign check ==="
+          "$BUILD_TOOLS/zipalign" -c 4 app-debug.apk
+
+          echo "=== apksigner verify ==="
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs app-debug.apk
+
           sha256sum app-debug.apk > app-debug.apk.sha256
           ls -lh app-debug.apk
           cat app-debug.apk.sha256

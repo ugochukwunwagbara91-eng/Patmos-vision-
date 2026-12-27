@@ -160,6 +160,15 @@ class PatmosViewModel(
     suspend fun loadVersesForDetour(detour: DetourEntity): List<BibleVerseEntity> =
         repository.getVerseRange(detour.bookName, detour.startChapter, detour.startVerse, detour.endChapter, detour.endVerse)
 
+    suspend fun loadVersesForRange(
+        bookName: String,
+        startChapter: Int,
+        startVerse: Int,
+        endChapter: Int,
+        endVerse: Int
+    ): List<BibleVerseEntity> =
+        repository.getVerseRange(bookName, startChapter, startVerse, endChapter, endVerse)
+
     suspend fun loadChapter(bookName: String, chapter: Int): List<BibleVerseEntity> =
         repository.getChapterVerses(bookName, chapter)
 
@@ -457,6 +466,10 @@ class PatmosViewModel(
     fun setMuted(muted: Boolean) {
         viewModelScope.launch { preferencesManager.setMuted(muted) }
         ttsManager.setMuted(muted)
+    }
+
+    fun markProphetPortalVisited(portalId: String) {
+        viewModelScope.launch { preferencesManager.markProphetPortalVisited(portalId) }
     }
 
     fun resetProgress() {

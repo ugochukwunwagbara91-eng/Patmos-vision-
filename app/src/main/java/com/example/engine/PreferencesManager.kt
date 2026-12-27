@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppMode
 import com.example.data.model.VisualStyle
@@ -29,7 +30,8 @@ data class UserPreferences(
     val ambientVolume: Float = 0.35f,
     val isMuted: Boolean = false,
     val showCaptions: Boolean = true,
-    val activeMode: AppMode = AppMode.WALK
+    val activeMode: AppMode = AppMode.WALK,
+    val visitedProphetPortals: Set<String> = emptySet()
 )
 
 class PreferencesManager(private val context: Context) {
@@ -49,6 +51,7 @@ class PreferencesManager(private val context: Context) {
         val MUTED = booleanPreferencesKey("muted")
         val SHOW_CAPTIONS = booleanPreferencesKey("show_captions")
         val ACTIVE_MODE = stringPreferencesKey("active_mode")
+        val VISITED_PROPHET_PORTALS = stringSetPreferencesKey("visited_prophet_portals")
     }
 
     val preferences: Flow<UserPreferences> = context.patmosDataStore.data.map { p ->
@@ -66,7 +69,8 @@ class PreferencesManager(private val context: Context) {
             ambientVolume = p[Keys.AMBIENT_VOL] ?: 0.35f,
             isMuted = p[Keys.MUTED] ?: false,
             showCaptions = p[Keys.SHOW_CAPTIONS] ?: true,
-            activeMode = AppMode.entries.firstOrNull { it.name == p[Keys.ACTIVE_MODE] } ?: AppMode.WALK
+            activeMode = AppMode.entries.firstOrNull { it.name == p[Keys.ACTIVE_MODE] } ?: AppMode.WALK,
+            visitedProphetPortals = p[Keys.VISITED_PROPHET_PORTALS] ?: emptySet()
         )
     }
 
@@ -84,4 +88,10 @@ class PreferencesManager(private val context: Context) {
     suspend fun setMuted(muted: Boolean) { context.patmosDataStore.edit { it[Keys.MUTED] = muted } }
     suspend fun setShowCaptions(show: Boolean) { context.patmosDataStore.edit { it[Keys.SHOW_CAPTIONS] = show } }
     suspend fun setActiveMode(mode: AppMode) { context.patmosDataStore.edit { it[Keys.ACTIVE_MODE] = mode.name } }
+    suspend fun markProphetPortalVisited(portalId: String) {
+        context.patmosDataStore.edit { prefs ->
+            val current = prefs[Keys.VISITED_PROPHET_PORTALS] ?: emptySet()
+            prefs[Keys.VISITED_PROPHET_PORTALS] = current + portalId
+        }
+    }
 }
